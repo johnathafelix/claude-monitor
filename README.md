@@ -117,7 +117,8 @@ The Prometheus metric names carry OpenMetrics suffixes:
 ## Prerequisites
 
 - Docker + Docker Compose
-- Claude Code installed, with usage logs in `~/.claude` (the default)
+- Claude Code installed, with usage logs in `~/.claude` (the default) and,
+  optionally, a second profile in `~/.claude-personal`
 
 ## Run it
 
@@ -134,10 +135,24 @@ To stop: `docker compose down` (add `-v` to also wipe Grafana's stored state).
 
 ## Notes
 
-- The compose file mounts `${HOME}/.claude` read-only, so it works on any
-  machine where you use Claude Code without editing paths.
-- If your Claude logs live somewhere else (e.g. `~/.config/claude`), change the
-  volume mount for `ccusage-http` in `docker-compose.yml`.
+- The compose file mounts `${HOME}/.claude` and `${HOME}/.claude-personal`
+  read-only, so it works on any machine where you use Claude Code without
+  editing paths. If `~/.claude-personal` doesn't exist, Docker creates it empty
+  and it contributes nothing.
+- **Multiple profiles.** `usage-archive` reads every dir listed in
+  `CLAUDE_DIRS` (comma-separated). Each dir becomes an *account*, named after
+  its basename without the dot (`claude`, `claude-personal`). Every usage event
+  carries an `account` field. The archive API accepts `?account=<name>` on its
+  filtered endpoints, and `/accounts` breaks totals down per account. Keep the
+  original dir **first**: its archive keys stay unprefixed (`projects/...`),
+  matching data ingested before multi-profile support. Later dirs are keyed
+  `<account>/projects/...`. To add a profile, mount it and append it to
+  `CLAUDE_DIRS`. `ccusage-http` takes the same list as a comma-separated
+  `CLAUDE_CONFIG_DIR`.
+- **Dashboards per account.** *Claude Code Archive (Mongo) - all accounts* sums
+  every account and has a *Usage by Account* table. *Claude Code Archive
+  (Mongo) - per account* is the same dashboard with an **Account** dropdown
+  that filters every panel.
 - Live pricing needs network egress. Set `CCUSAGE_OFFLINE=1` on the
   `ccusage-http` service to force the bundled price snapshot.
 - Change the Grafana admin password via `GF_SECURITY_ADMIN_PASSWORD` in

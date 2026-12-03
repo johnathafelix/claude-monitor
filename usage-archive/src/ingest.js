@@ -116,12 +116,14 @@ async function setState(rel, fields) {
   await coll('files').updateOne({ _id: rel }, { $set: { ...fields, lastIngestAt: new Date() } }, { upsert: true });
 }
 
+// Walks every configured root. Each file carries `rel` (its archive key:
+// root prefix + root-relative path, used for all ids and state) and `innerRel`
+// (root-relative, the shape transcriptPathInfo parses).
 function walkProjects() {
-  const root = path.join(config.claudeDir, 'projects');
   const transcripts = [];
   const metas = [];
 
-  const visit = (dir) => {
+  const visit = (root, dir) => {
     let entries;
 
     try {
@@ -134,7 +136,7 @@ function walkProjects() {
       const abs = path.join(dir, entry.name);
 
       if (entry.isDirectory()) {
-        visit(abs);
+        visit(root, abs);
         continue;
       }
 
@@ -150,8 +152,15 @@ function walkProjects() {
         continue;
       }
 
-      const rel = path.relative(config.claudeDir, abs);
-      const file = { abs, rel, size: stat.size, mtimeMs: stat.mtimeMs };
+      const innerRel = path.relative(root.dir, abs);
+      const file = {
+        abs,
+        rel: root.prefix + innerRel,
+        innerRel,
+        account: root.account,
+        size: stat.size,
+        mtimeMs: stat.mtimeMs,
+      };
 
       if (entry.name.endsWith('.jsonl')) {
         transcripts.push(file);
@@ -161,15 +170,18 @@ function walkProjects() {
     }
   };
 
-  visit(root);
+  for (const root of config.claudeRoots) {
+    visit(root, path.join(root.dir, 'projects'));
+  }
 
   return { transcripts, metas };
 }
 
 // projects/<project>/<sessionId>.jsonl
 // projects/<project>/<sessionId>/subagents/agent-<hash>.jsonl
-function transcriptPathInfo(rel) {
-  const parts = rel.split(path.sep);
+// (root-relative, i.e. a file's innerRel, never its prefixed key)
+function transcriptPathInfo(innerRel) {
+  const parts = innerRel.split(path.sep);
   const project = parts[1] || null;
 
   if (parts.length === 3) {
@@ -199,6 +211,7 @@ function buildRawDoc(rel, info, line, lineNo) {
   const base = {
     _id: `${rel}#${line.offset}`,
     file: rel,
+    account: info.account,
     project: info.project,
     subagent: info.agentHash ? { hash: info.agentHash } : null,
     offset: line.offset,
@@ -323,6 +336,7 @@ function buildEventOp(entry, info, rel, offset, agentMetaByHash, unknownModels) 
     stopReason: entry.message.stop_reason || null,
     agent,
     sourceFile: rel,
+    account: info.account,
   };
 
   // Later duplicates replace earlier ones (never the other way around), so
@@ -377,7 +391,7 @@ async function ingestTranscript(file, state, agentMetaByHash, unknownModels) {
     return;
   }
 
-  const info = transcriptPathInfo(file.rel);
+  const info = { ...transcriptPathInfo(file.innerRel), account: file.account };
   const buf = await readSlice(file.abs, offset, file.size);
   const rawOps = [];
   const eventOps = [];
@@ -440,8 +454,9 @@ async function ingestMeta(file, state, agentMetaByHash) {
   }
 
   const pairedRel = file.rel.replace(/\.meta\.json$/, '.jsonl');
-  const info = transcriptPathInfo(pairedRel);
+  const info = transcriptPathInfo(file.innerRel.replace(/\.meta\.json$/, '.jsonl'));
   const doc = {
+    account: file.account,
     sessionId: info.sessionId,
     project: info.project,
     agentHash: info.agentHash,

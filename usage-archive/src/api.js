@@ -118,6 +118,14 @@ function matchStage(url, window) {
     match['agent.agentType'] = agentType;
   }
 
+  // Claude config dir the usage came from (see config.claudeRoots). Not
+  // `source`, which already means main vs subagent.
+  const account = url.searchParams.get('account');
+
+  if (account && !NO_FILTER_MODELS.has(account)) {
+    match.account = account;
+  }
+
   return match;
 }
 
@@ -218,6 +226,14 @@ const handlers = {
       .toArray();
 
     return rows.map((row) => row._id);
+  },
+
+  // Dashboard variable source: every account seen, configured roots first.
+  async '/account-names'() {
+    const seen = await coll('events').distinct('account');
+    const configured = config.claudeRoots.map((root) => root.account);
+
+    return [...new Set([...configured, ...seen.filter(Boolean)])];
   },
 
   async '/timeseries'(url) {
@@ -333,6 +349,19 @@ const handlers = {
       .sort((a, b) => b.tokens - a.tokens);
   },
 
+  async '/accounts'(url) {
+    const rows = await coll('events')
+      .aggregate([
+        { $match: matchStage(url, parseWindow(url)) },
+        { $group: { _id: '$account', events: { $sum: 1 }, ...SUMS } },
+      ])
+      .toArray();
+
+    return rows
+      .map((row) => ({ account: row._id, events: row.events, tokens: totalOf(row), cost: row.cost }))
+      .sort((a, b) => b.tokens - a.tokens);
+  },
+
   async '/agent-types'(url) {
     const match = matchStage(url, parseWindow(url));
 
@@ -377,6 +406,7 @@ const handlers = {
 
     return {
       status: 'ok',
+      roots: config.claudeRoots,
       ingest: ingest.stats,
       rawEntries,
       usageEvents,

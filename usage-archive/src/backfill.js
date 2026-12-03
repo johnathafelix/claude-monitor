@@ -36,9 +36,12 @@ async function flushOps(name, ops) {
 }
 
 // stats-cache.json is a snapshot file: whole-document re-ingest on any change.
-async function ingestStatsCache(ctx) {
-  const rel = 'stats-cache.json';
-  const abs = path.join(config.claudeDir, rel);
+// Its docs are keyed by date/model, so non-first roots namespace those ids as
+// "<account>:<id>" (the first root keeps bare ids, as before multi-root).
+async function ingestStatsCache(ctx, root) {
+  const rel = `${root.prefix}stats-cache.json`;
+  const abs = path.join(root.dir, 'stats-cache.json');
+  const idPrefix = root.prefix ? `${root.account}:` : '';
   const stat = statFile(abs);
 
   if (!stat) {
@@ -64,15 +67,15 @@ async function ingestStatsCache(ctx) {
   }
 
   await coll('statsCache').replaceOne(
-    { _id: 'latest' },
-    { raw, size: stat.size, mtimeMs: stat.mtimeMs, ingestedAt: new Date() },
+    { _id: `${idPrefix}latest` },
+    { account: root.account, raw, size: stat.size, mtimeMs: stat.mtimeMs, ingestedAt: new Date() },
     { upsert: true },
   );
 
   const byDate = new Map();
   const dayDoc = (date) => {
     if (!byDate.has(date)) {
-      byDate.set(date, { models: [], activity: null });
+      byDate.set(date, { account: root.account, date, models: [], activity: null });
     }
 
     return byDate.get(date);
@@ -95,15 +98,15 @@ async function ingestStatsCache(ctx) {
   }
 
   const dailyOps = [...byDate.entries()].map(([date, doc]) => ({
-    replaceOne: { filter: { _id: date }, replacement: doc, upsert: true },
+    replaceOne: { filter: { _id: `${idPrefix}${date}` }, replacement: doc, upsert: true },
   }));
 
   await flushOps('statsDaily', dailyOps);
 
   const modelOps = Object.entries(raw.modelUsage || {}).map(([model, usage]) => ({
     replaceOne: {
-      filter: { _id: model },
-      replacement: { normalized: normalizeModelId(model), usage },
+      filter: { _id: `${idPrefix}${model}` },
+      replacement: { account: root.account, model, normalized: normalizeModelId(model), usage },
       upsert: true,
     },
   }));
@@ -114,8 +117,10 @@ async function ingestStatsCache(ctx) {
 }
 
 // Shared offset-tracked ingestion for the two append-only JSONL sources.
-async function ingestAppendOnly(ctx, rel, kind, buildOp) {
-  const abs = path.join(config.claudeDir, rel);
+// `innerRel` is root-relative; the state key carries the root prefix.
+async function ingestAppendOnly(ctx, root, innerRel, kind, buildOp) {
+  const rel = root.prefix + innerRel;
+  const abs = path.join(root.dir, innerRel);
   const stat = statFile(abs);
 
   if (!stat) {
@@ -154,7 +159,7 @@ async function ingestAppendOnly(ctx, rel, kind, buildOp) {
       return;
     }
 
-    const op = buildOp(entry, line);
+    const op = buildOp(entry, line, rel);
 
     if (op) {
       ops.push(op);
@@ -168,14 +173,15 @@ async function ingestAppendOnly(ctx, rel, kind, buildOp) {
   await ctx.setState(rel, { kind, size: stat.size, mtimeMs: stat.mtimeMs, offset: consumed, line: lineNo, deletedAt: null });
 }
 
-async function ingestHistory(ctx) {
+async function ingestHistory(ctx, root) {
   // Content-hashed _id: history.jsonl could get rewritten by CC (dedup/trim),
   // and hashing makes a from-zero re-ingest converge instead of duplicating.
-  await ingestAppendOnly(ctx, 'history.jsonl', 'history', (entry, line) => ({
+  await ingestAppendOnly(ctx, root, 'history.jsonl', 'history', (entry, line) => ({
     updateOne: {
       filter: { _id: crypto.createHash('sha1').update(line.text).digest('hex') },
       update: {
         $setOnInsert: {
+          account: root.account,
           display: entry.display || null,
           project: entry.project || null,
           sessionId: entry.sessionId || null,
@@ -188,8 +194,8 @@ async function ingestHistory(ctx) {
   }));
 }
 
-async function ingestMetricsEvents(ctx) {
-  const dir = path.join(config.claudeDir, 'metrics', 'events');
+async function ingestMetricsEvents(ctx, root) {
+  const dir = path.join(root.dir, 'metrics', 'events');
   let names;
 
   try {
@@ -199,13 +205,12 @@ async function ingestMetricsEvents(ctx) {
   }
 
   for (const name of names) {
-    const rel = path.join('metrics', 'events', name);
-
-    await ingestAppendOnly(ctx, rel, 'metrics', (entry, line) => ({
+    await ingestAppendOnly(ctx, root, path.join('metrics', 'events', name), 'metrics', (entry, line, rel) => ({
       updateOne: {
         filter: { _id: `${rel}#${line.offset}` },
         update: {
           $setOnInsert: {
+            account: root.account,
             ts: entry.ts ? new Date(entry.ts) : null,
             event: entry.event || null,
             session: entry.session || null,
@@ -223,9 +228,11 @@ async function ingestMetricsEvents(ctx) {
 }
 
 async function run(ctx) {
-  await ingestStatsCache(ctx);
-  await ingestHistory(ctx);
-  await ingestMetricsEvents(ctx);
+  for (const root of config.claudeRoots) {
+    await ingestStatsCache(ctx, root);
+    await ingestHistory(ctx, root);
+    await ingestMetricsEvents(ctx, root);
+  }
 }
 
 module.exports = { run };

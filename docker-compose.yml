@@ -10,8 +10,10 @@ services:
       # dir inside CLAUDE_CONFIG_DIR. The per-minute view parses these directly.
       # ${HOME} resolves per-machine, so this repo is portable across machines.
       - ${HOME}/.claude:/data/claude:ro
+      - ${HOME}/.claude-personal:/data/claude-personal:ro
     environment:
-      - CLAUDE_CONFIG_DIR=/data/claude
+      # Comma-separated: ccusage merges all dirs' projects/.
+      - CLAUDE_CONFIG_DIR=/data/claude,/data/claude-personal
       # Live LiteLLM pricing (needs egress) so brand-new models are priced;
       # the bridge auto-falls back to the bundled snapshot if the fetch fails.
       # Set to 1 to force offline.
@@ -81,8 +83,8 @@ services:
       # for mongosh/Compass debugging.
       - "127.0.0.1:37017:27017"
 
-  # Ingests ALL ~/.claude data (transcripts incl. subagents, stats-cache,
-  # history, metrics events) into Mongo every minute and serves the
+  # Ingests ALL ~/.claude and ~/.claude-personal data (transcripts incl.
+  # subagents, stats-cache, history, metrics events) into Mongo every minute and serves the
   # "Claude Code Archive (Mongo)" dashboard from it on :3002.
   usage-archive:
     build: ./usage-archive
@@ -93,9 +95,13 @@ services:
         condition: service_healthy
     volumes:
       - ${HOME}/.claude:/data/claude:ro
+      - ${HOME}/.claude-personal:/data/claude-personal:ro
     environment:
       - MONGO_URL=mongodb://mongo:27017/usage_archive?directConnection=true
-      - CLAUDE_DIR=/data/claude
+      # One Claude config dir per profile; each becomes an `account` (its
+      # basename sans dot). Keep /data/claude FIRST: the first dir's archive
+      # keys are unprefixed, matching data ingested before multi-dir support.
+      - CLAUDE_DIRS=/data/claude,/data/claude-personal
       - SCAN_INTERVAL_SECONDS=60
       - PRICING_REFRESH_HOURS=6
       - PRICE_1H_PREMIUM=1

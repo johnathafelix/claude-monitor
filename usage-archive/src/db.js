@@ -39,8 +39,21 @@ async function connect() {
   }
 
   await ensureIndexes();
+  await tagLegacyEvents();
 
   return db;
+}
+
+// Events archived before multi-root support have no account; they all came
+// from the first (then only) root. Idempotent, and a no-op once tagged.
+async function tagLegacyEvents() {
+  const { modifiedCount } = await db
+    .collection(COLLECTIONS.events)
+    .updateMany({ account: { $exists: false } }, { $set: { account: config.claudeRoots[0].account } });
+
+  if (modifiedCount) {
+    console.log(`tagged ${modifiedCount} legacy usage events with account=${config.claudeRoots[0].account}`);
+  }
 }
 
 async function ensureIndexes() {
@@ -57,6 +70,7 @@ async function ensureIndexes() {
     { key: { 'agent.agentType': 1, ts: 1 } },
     { key: { cwd: 1, ts: 1 } },
     { key: { sourceFile: 1 } },
+    { key: { account: 1, ts: 1 } },
     {
       key: { 'cost.priced': 1 },
       partialFilterExpression: { 'cost.priced': false },

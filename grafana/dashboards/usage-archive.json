@@ -586,11 +586,48 @@
       }
     },
     {
+      "id": 17,
+      "type": "table",
+      "title": "Usage by Account",
+      "description": "Totals split by Claude config dir (account: ~/.claude, ~/.claude-personal, ...). Every other panel here sums all accounts; the per-account dashboard filters by one.",
+      "gridPos": { "h": 7, "w": 24, "x": 0, "y": 33 },
+      "datasource": { "type": "yesoreyeram-infinity-datasource", "uid": "infinity-usage-archive" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "yesoreyeram-infinity-datasource", "uid": "infinity-usage-archive" },
+          "type": "json",
+          "source": "url",
+          "format": "table",
+          "url": "http://usage-archive:3002/accounts?from=${__from}&to=${__to}&model=${model}",
+          "url_options": { "method": "GET" },
+          "root_selector": "",
+          "columns": [
+            { "selector": "account", "text": "Account", "type": "string" },
+            { "selector": "events", "text": "Requests", "type": "number" },
+            { "selector": "tokens", "text": "Total Tokens", "type": "number" },
+            { "selector": "cost", "text": "Cost", "type": "number" }
+          ]
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "short" },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "Requests" }, "properties": [{ "id": "unit", "value": "none" }] },
+          { "matcher": { "id": "byName", "options": "Cost" }, "properties": [{ "id": "unit", "value": "currencyUSD" }, { "id": "decimals", "value": 2 }] }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "sortBy": [{ "displayName": "Total Tokens", "desc": true }]
+      }
+    },
+    {
       "id": 15,
       "type": "barchart",
       "title": "Top 10 Agent Types by Tokens",
       "description": "Subagent usage broken down by agent type (from the subagents meta files). The API returns every agent type sorted by tokens descending; only the top 10 are charted so the labels stay readable over long time ranges.",
-      "gridPos": { "h": 9, "w": 8, "x": 0, "y": 33 },
+      "gridPos": { "h": 9, "w": 8, "x": 0, "y": 40 },
       "datasource": { "type": "yesoreyeram-infinity-datasource", "uid": "infinity-usage-archive" },
       "targets": [
         {
@@ -648,7 +685,7 @@
       "type": "table",
       "title": "Model Pricing (live, $/MTok)",
       "description": "Latest LiteLLM pricing snapshot from Mongo. Snapshots are kept per date, so historical usage keeps the price in effect at the time.",
-      "gridPos": { "h": 9, "w": 16, "x": 8, "y": 33 },
+      "gridPos": { "h": 9, "w": 16, "x": 8, "y": 40 },
       "datasource": { "type": "yesoreyeram-infinity-datasource", "uid": "infinity-usage-archive" },
       "targets": [
         {
@@ -695,7 +732,7 @@
   "time": { "from": "now-6h", "to": "now" },
   "timepicker": {},
   "timezone": "browser",
-  "title": "Claude Code Archive (Mongo)",
+  "title": "Claude Code Archive (Mongo) - all accounts",
   "uid": "usage-archive",
   "version": 1
 }
