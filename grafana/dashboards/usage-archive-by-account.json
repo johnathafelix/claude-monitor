@@ -44,13 +44,8 @@
               "method": "GET"
             },
             "root_selector": "",
-            "columns": [
-              {
-                "selector": ".",
-                "text": "account",
-                "type": "string"
-              }
-            ]
+            "columns": [],
+            "parser": "backend"
           }
         },
         "refresh": 1,
@@ -85,13 +80,8 @@
               "method": "GET"
             },
             "root_selector": "",
-            "columns": [
-              {
-                "selector": ".",
-                "text": "model",
-                "type": "string"
-              }
-            ]
+            "columns": [],
+            "parser": "backend"
           }
         },
         "refresh": 2,

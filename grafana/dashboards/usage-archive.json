@@ -37,7 +37,8 @@
             "url": "http://usage-archive:3002/model-names",
             "url_options": { "method": "GET" },
             "root_selector": "",
-            "columns": [{ "selector": ".", "text": "model", "type": "string" }]
+            "parser": "backend",
+            "columns": []
           }
         },
         "refresh": 2,
